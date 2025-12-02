@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Les compromis de la Durabilité</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/feather-icons"></script>
+    <style>
+        /* Styles pour assurer que les icônes Feather Icons se chargent correctement après le contenu dynamique */
+        .icon-replace {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .shadow-text {
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-green-50 to-blue-50 p-6">
+
+    <div id="app" class="max-w-3xl mx-auto">
+        </div>
+
+    <script>
+        // --- DONNÉES DE BASE (Similaire aux props et state de React) ---
+        const lowestIncomeThreshold = 1200; // 10% les plus pauvres en France (environ)
+
+        const incomeOptions = [
+            { label: '2000€/mois', value: 2000, amount: 2000 },
+            { label: '3000€/mois', value: 3000, amount: 3000 },
+            { label: '5000€/mois', value: 5000, amount: 5000 }
+        ];
+
+        const questions = [
+            {
+                id: 1,
+                scenario: 'Achat de vêtements',
+                question: 'Vous avez besoin d\'un nouveau jean. Que choisissez-vous ?',
+                options: [
+                    { text: 'Jean à 20€ - Production rapide, impact environnemental élevé', sustainable: false, price: 20, impact: 'Forte empreinte carbone, conditions de travail précaires, pollution de l\'eau' },
+                    { text: 'Jean à 65€ - Coton bio régénératif, production éthique', sustainable: true, price: 65, impact: 'Sol restauré, moins d\'eau utilisée, salaires équitables' }
+                ],
+                context: 'Le coton régénératif coûte 20-30% plus cher mais régénère les sols et réduit les pesticides.'
+            },
+            {
+                id: 2,
+                scenario: 'Alimentation hebdomadaire',
+                question: 'Pour vos courses de la semaine (même quantité), vous choisissez :',
+                options: [
+                    { text: 'Supermarché discount - 40€/semaine', sustainable: false, price: 40, impact: 'Transport longue distance, agriculture intensive, emballages plastiques' },
+                    { text: 'Produits locaux et bio - 65€/semaine', sustainable: true, price: 65, impact: 'Soutien aux agriculteurs locaux, sols préservés, moins de pollution' }
+                ],
+                context: 'Les produits locaux coûtent environ 60% plus cher mais réduisent les émissions de transport.'
+            },
+            {
+                id: 3,
+                scenario: 'Énergie du logement',
+                question: 'Vous devez changer de fournisseur d\'électricité (coût annuel) :',
+                // NOTE: Les prix mensuels sont retenus pour la cohérence du calcul avec les autres questions
+                options: [
+                    { text: 'Électricité standard - 900€/an', sustainable: false, price: 75, impact: 'Mix énergétique incluant énergies fossiles et nucléaire' },
+                    { text: 'Électricité 100% renouvelable - 1080€/an', sustainable: true, price: 90, impact: 'Soutien direct aux énergies éolienne et solaire, zéro émission' }
+                ],
+                context: 'L\'électricité verte coûte environ 15-20€ de plus par mois mais finance directement la transition énergétique.'
+            },
+            {
+                id: 4,
+                scenario: 'Transport quotidien',
+                question: 'Pour vos trajets domicile-travail (10 km/jour), vous choisissez :',
+                options: [
+                    { text: 'Voiture essence (coût mensuel carburant) - 120€/mois', sustainable: false, price: 120, impact: 'Émissions CO2, pollution de l\'air, dépendance aux énergies fossiles' },
+                    { text: 'Vélo électrique + transports en commun - 85€/mois', sustainable: true, price: 85, impact: 'Zéro émission directe, meilleure santé, réduction de la congestion' }
+                ],
+                context: 'Le vélo électrique nécessite un investissement initial mais réduit les coûts mensuels et l\'empreinte carbone.'
+            },
+            {
+                id: 5,
+                scenario: 'Consommation numérique',
+                question: 'Vous devez renouveler votre smartphone :',
+                options: [
+                    { text: 'Smartphone neuf dernière génération - 800€', sustainable: false, price: 800, impact: 'Extraction de minerais rares, obsolescence programmée, e-déchets' },
+                    { text: 'Smartphone reconditionné performant - 350€', sustainable: true, price: 350, impact: 'Réduction de 80% de l\'empreinte carbone, économie circulaire, moins de déchets' }
+                ],
+                context: 'Le reconditionné coûte 50-60% moins cher et évite la production d\'un appareil neuf.'
+            }
+        ];
+
+        // --- GESTION DE L'ÉTAT (Similaire à useState) ---
+        let currentQuestion = 0;
+        let answers = [];
+        let income = null;
+        let showResults = false;
+
+        // --- FONCTIONS DE CALCUL (Similaire à la logique de React) ---
+        const calculateDifficultyScore = () => {
+            const totalSustainableCost = answers
+                .filter(a => a.choice.sustainable)
+                .reduce((sum, a) => sum + a.choice.price, 0);
+            
+            const totalCheapCost = answers
+                .filter(a => !a.choice.sustainable)
+                .reduce((sum, a) => sum + a.choice.price, 0);
+
+            const sustainableCount = answers.filter(a => a.isSustainable).length;
+
+            const extraCost = answers.reduce((sum, a, i) => {
+                const q = questions.find(q => q.scenario === a.question);
+                if (!q) return sum;
+
+                const sustainable = q.options.find(o => o.sustainable);
+                const cheap = q.options.find(o => !o.sustainable);
+                
+                // Calculer le surcoût UNIQUEMENT si le choix durable a été fait
+                // Et tenir compte des cas où le durable est moins cher (extraCost sera négatif)
+                const costDifference = sustainable.price - cheap.price;
+                
+                return sum + (a.isSustainable ? costDifference : 0);
+            }, 0);
+
+            // Calcul du pourcentage du revenu que représente le surcoût
+            const percentageOfIncome = (extraCost / income) * 100;
+            const percentageForLowest = (extraCost / lowestIncomeThreshold) * 100;
+
+            return {
+                sustainableCount,
+                totalQuestions: questions.length,
+                extraCost,
+                totalCheapCost,
+                totalSustainableCost,
+                percentageOfIncome,
+                percentageForLowest
+            };
+        };
+
+        // --- RENDUS D'AFFICHAGE (Similaire aux composants React) ---
+
+        function renderIncomeSelection() {
+            const app = document.getElementById('app');
+            
+            const optionsHtml = incomeOptions.map((option) => `
+                <button
+                    data-value="${option.value}"
+                    onclick="handleIncomeSelect(${option.value})"
+                    class="w-full p-6 text-left bg-gradient-to-r from-green-50 to-blue-50 hover:from-green-100 hover:to-blue-100 rounded-xl border-2 border-gray-200 hover:border-green-500 transition-all duration-200"
+                >
+                    <div class="flex items-center justify-between">
+                        <span class="text-lg font-medium text-gray-800">${option.label}</span>
+                        <span data-feather="dollar-sign" class="w-6 h-6 text-green-600 icon-replace"></span>
+                    </div>
+                </button>
+            `).join('');
+
+            app.innerHTML = `
+                <div class="max-w-3xl mx-auto">
+                    <div class="bg-white rounded-2xl shadow-xl p-8">
+                        <div class="flex items-center gap-3 mb-6">
+                            <span data-feather="leaf" class="w-10 h-10 text-green-600 icon-replace"></span>
+                            <h1 class="text-3xl font-bold text-gray-800">
+                                Les compromis de la Durabilité
+                            </h1>
+                        </div>
+                        
+                        <div class="mb-8 p-6 bg-blue-50 rounded-xl border-l-4 border-blue-500">
+                            <h2 class="font-semibold text-lg mb-2 text-blue-900">Objectif de cette expérience</h2>
+                            <p class="text-gray-700">
+                                Découvrez la difficulté réelle des choix durables selon votre situation financière. 
+                                Nous allons vous présenter des situations concrètes où vous devrez choisir entre 
+                                un produit abordable et une alternative durable parfois plus coûteuse.
+                            </p>
+                        </div>
+
+                        <div class="space-y-4">
+                            <h2 class="text-xl font-semibold text-gray-800 mb-4">
+                                Quel revenu espérez-vous avoir après vos études ?
+                            </h2>
+                            ${optionsHtml}
+                        </div>
+                    </div>
+                </div>
+            `;
+            feather.replace();
+        }
+
+        function renderQuestion() {
+            const question = questions[currentQuestion];
+            const app = document.getElementById('app');
+
+            const progressDots = questions.map((_, i) => `
+                <div
+                    class="w-8 h-2 rounded-full ${
+                        i < currentQuestion ? 'bg-green-500' : 
+                        i === currentQuestion ? 'bg-blue-500' : 'bg-gray-200'
+                    }"
+                ></div>
+            `).join('');
+
+            const optionsHtml = question.options.map((option, index) => `
+                <button
+                    data-index="${index}"
+                    onclick="handleAnswer(${index})"
+                    class="w-full p-6 text-left rounded-xl border-2 transition-all duration-200 hover:shadow-lg ${
+                        option.sustainable
+                        ? 'bg-green-50 border-green-300 hover:border-green-500 hover:bg-green-100'
+                        : 'bg-gray-50 border-gray-300 hover:border-gray-500 hover:bg-gray-100'
+                    }"
+                >
+                    <div class="flex items-start justify-between mb-3">
+                        <div class="flex items-center gap-3">
+                            ${option.sustainable ? `<span data-feather="leaf" class="w-6 h-6 text-green-600 flex-shrink-0 icon-replace"></span>` : `<span data-feather="shopping-cart" class="w-6 h-6 text-gray-600 flex-shrink-0 icon-replace"></span>`}
+                            <span class="font-semibold text-gray-800">${option.text}</span>
+                        </div>
+                        <span class="px-4 py-1 rounded-full font-bold text-lg ${
+                            option.sustainable
+                            ? 'bg-green-200 text-green-800'
+                            : 'bg-gray-200 text-gray-800'
+                        }">
+                            ${option.price}€
+                        </span>
+                    </div>
+                    <p class="text-sm text-gray-600 ml-9 italic">${option.impact}</p>
+                </button>
+            `).join('');
+
+            app.innerHTML = `
+                <div class="max-w-3xl mx-auto">
+                    <div class="bg-white rounded-2xl shadow-xl p-8">
+                        <div class="mb-6">
+                            <div class="flex items-center justify-between mb-4">
+                                <span class="text-sm font-medium text-gray-600">
+                                    Question ${currentQuestion + 1} sur ${questions.length}
+                                </span>
+                                <div class="flex gap-1">
+                                    ${progressDots}
+                                </div>
+                            </div>
+                            
+                            <h2 class="text-2xl font-bold text-gray-800 mb-2">${question.scenario}</h2>
+                            <p class="text-lg text-gray-700 mb-4">${question.question}</p>
+                            
+                            <div class="bg-blue-50 p-4 rounded-lg border-l-4 border-blue-400">
+                                <p class="text-sm text-gray-700">
+                                    <strong>Contexte :</strong> ${question.context}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="space-y-4">
+                            ${optionsHtml}
+                        </div>
+                    </div>
+                </div>
+            `;
+            feather.replace();
+        }
+
+        function renderResults() {
+            const stats = calculateDifficultyScore();
+            const app = document.getElementById('app');
+            const percentage = (stats.sustainableCount / stats.totalQuestions) * 100;
+            const extraCostDisplay = stats.extraCost >= 0 ? `+${stats.extraCost}` : stats.extraCost;
+            
+            let incomeAnalysis = '';
+            let incomeLabel = '';
+
+            if (income === 5000) {
+                incomeLabel = `💚 Avec 5000€/mois :`;
+                incomeAnalysis = `
+                    <div class="bg-green-100 border-l-4 border-green-600 p-4 rounded">
+                        <p class="font-semibold text-green-900 mb-2">${incomeLabel}</p>
+                        <p>
+                            À ce niveau de revenu, les choix durables sont <strong>tout à fait accessibles</strong>. 
+                            Le surcoût de ${stats.percentageOfIncome.toFixed(1)}% permet de faire ces choix sans 
+                            impacter significativement votre qualité de vie. <strong>Vous avez la responsabilité 
+                            et la capacité d'agir pour la justice sociale et environnementale.</strong>
+                        </p>
+                    </div>
+                `;
+            } else if (income === 3000) {
+                incomeLabel = `⚠️ Avec 3000€/mois :`;
+                incomeAnalysis = `
+                    <div class="bg-yellow-100 border-l-4 border-yellow-600 p-4 rounded">
+                        <p class="font-semibold text-yellow-900 mb-2">${incomeLabel}</p>
+                        <p>
+                            Les choix durables sont <strong>possibles mais représentent un effort réel</strong>. 
+                            Ce surcoût de ${stats.percentageOfIncome.toFixed(1)}% peut nécessiter des arbitrages 
+                            sur d'autres dépenses (loisirs, épargne). C'est faisable, mais cela demande une 
+                            <strong> priorisation consciente de la durabilité</strong>.
+                        </p>
+                    </div>
+                `;
+            } else if (income === 2000) {
+                incomeLabel = `⚡ Avec 2000€/mois :`;
+                incomeAnalysis = `
+                    <div class="bg-orange-100 border-l-4 border-orange-600 p-4 rounded">
+                        <p class="font-semibold text-orange-900 mb-2">${incomeLabel}</p>
+                        <p>
+                            Les choix durables deviennent <strong>difficiles à maintenir</strong>. 
+                            Le surcoût de ${stats.percentageOfIncome.toFixed(1)}% impacte fortement votre budget 
+                            et peut vous forcer à renoncer à des besoins importants. Toutefois, il est possible de consommer de manière responsable tout en faisant des economie
+                        </p>
+                    </div>
+                `;
+            }
+
+            let lowestIncomeMessage = '';
+            if (stats.percentageForLowest > 30) {
+                lowestIncomeMessage = "À ce niveau, choisir la durabilité signifie parfois renoncer à des besoins essentiels (nourriture suffisante, chauffage, soins). Il peut être difficile à prendre ";
+            } else if (stats.percentageForLowest > 20) {
+                lowestIncomeMessage = "Ce pourcentage représente un sacrifice important qui affecterait directement leur sécurité alimentaire et leur santé.";
+            } else {
+                lowestIncomeMessage = "Même si techniquement possible, cela forcerait à des compromis forts sur des besoins de base.";
+            }
+            
+            const detailHtml = answers.map((answer, index) => {
+                const q = questions.find(q => q.scenario === answer.question);
+                const sustainableOption = q.options.find(o => o.sustainable);
+                const cheapOption = q.options.find(o => !o.sustainable);
+                
+                const costDifference = sustainableOption.price - cheapOption.price;
+                const costImpact = answer.isSustainable ? costDifference : 0;
+                
+                return `
+                    <div 
+                        key="${index}"
+                        class="p-5 rounded-xl border-2 ${
+                            answer.isSustainable 
+                            ? 'bg-green-50 border-green-300' 
+                            : 'bg-gray-50 border-gray-300'
+                        }"
+                    >
+                        <div class="flex items-start justify-between mb-2">
+                            <h4 class="font-semibold text-gray-800">${answer.question}</h4>
+                            <span class="px-3 py-1 rounded-full text-sm font-medium ${
+                                answer.isSustainable 
+                                ? 'bg-green-200 text-green-800' 
+                                : 'bg-gray-200 text-gray-800'
+                            }">
+                                ${answer.choice.price}€
+                            </span>
+                        </div>
+                        <p class="text-sm text-gray-700 mb-2">${answer.choice.text}</p>
+                        <p class="text-xs text-gray-600 italic">
+                            ${answer.choice.impact}
+                        </p>
+                        <p class="text-xs text-blue-700 font-bold mt-2 pt-2 border-t border-gray-200">
+                             Impact sur le surcoût total : ${costImpact >= 0 ? `+${costImpact}€` : `${costImpact}€`}
+                        </p>
+                    </div>
+                `;
+            }).join('');
+
+            app.innerHTML = `
+                <div class="max-w-4xl mx-auto">
+                    <div class="bg-white rounded-2xl shadow-xl p-8">
+                        <h1 class="text-3xl font-bold text-gray-800 mb-6">Vos Résultats</h1>
+                        
+                        <div class="grid md:grid-cols-3 gap-6 mb-8">
+                            <div class="bg-green-50 p-6 rounded-xl border-2 border-green-200">
+                                <div class="flex items-center gap-3 mb-2">
+                                    <span data-feather="leaf" class="w-8 h-8 text-green-600 icon-replace"></span>
+                                    <h3 class="text-lg font-semibold text-gray-800">Choix durables</h3>
+                                </div>
+                                <p class="text-4xl font-bold text-green-600">
+                                    ${stats.sustainableCount} / ${stats.totalQuestions}
+                                </p>
+                                <p class="text-sm text-gray-600 mt-2">${percentage.toFixed(0)}% de vos choix</p>
+                            </div>
+
+                            <div class="bg-orange-50 p-6 rounded-xl border-2 border-orange-200">
+                                <div class="flex items-center gap-3 mb-2">
+                                    <span data-feather="dollar-sign" class="w-8 h-8 text-orange-600 icon-replace"></span>
+                                    <h3 class="text-lg font-semibold text-gray-800">Surcoût total</h3>
+                                </div>
+                                <p class="text-4xl font-bold text-orange-600">
+                                    ${extraCostDisplay}€
+                                </p>
+                                <p class="text-sm text-gray-600 mt-2">
+                                    ${stats.percentageOfIncome.toFixed(1)}% de votre revenu
+                                </p>
+                            </div>
+
+                            <div class="bg-red-50 p-6 rounded-xl border-2 border-red-200">
+                                <div class="flex items-center gap-3 mb-2">
+                                    <span data-feather="alert-circle" class="w-8 h-8 text-red-600 icon-replace"></span>
+                                    <h3 class="text-lg font-semibold text-gray-800">Pour les 10% les plus pauvres</h3>
+                                </div>
+                                <p class="text-4xl font-bold text-red-600">
+                                    ${stats.percentageForLowest.toFixed(1)}%
+                                </p>
+                                <p class="text-sm text-gray-600 mt-2">
+                                    du revenu (~${lowestIncomeThreshold}€/mois)
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="bg-blue-50 p-6 rounded-xl mb-8 border-l-4 border-blue-500">
+                            <h3 class="font-semibold text-lg mb-3 text-blue-900 flex items-center gap-2">
+                                <span data-feather="alert-circle" class="w-5 h-5 icon-replace"></span>
+                                Analyse comparative
+                            </h3>
+                            <div class="space-y-3 text-gray-700">
+                                <p>
+                                    Avec votre revenu projeté de <strong>${income}€/mois</strong>, le surcoût de 
+                                    <strong> ${extraCostDisplay}€</strong> pour des choix durables représente 
+                                    <strong> ${stats.percentageOfIncome.toFixed(1)}%</strong> de votre revenu mensuel.
+                                </p>
+                                
+                                ${incomeAnalysis}
+                                
+                                <div class="bg-red-100 border-l-4 border-red-600 p-4 rounded mt-4">
+                                    <p class="font-semibold text-red-900 mb-2">🚨 Impact sur les 10% les plus pauvres :</p>
+                                    <p>
+                                        Pour une personne gagnant environ <strong>${lowestIncomeThreshold}€/mois</strong> 
+                                        (seuil des 10% les plus pauvres en France), ce même surcoût de ${extraCostDisplay}€ 
+                                        représenterait <strong class="text-2xl">${stats.percentageForLowest.toFixed(1)}%</strong> du 
+                                        revenu mensuel.
+                                    </p>
+                                    <p class="mt-2 font-semibold">
+                                        ${lowestIncomeMessage}
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bg-purple-50 p-6 rounded-xl mb-8 border-l-4 border-purple-500">
+                            <h3 class="font-semibold text-lg mb-3 text-purple-900">📚 Conclusion</h3>
+                            <div class="space-y-4 text-gray-700">
+                                <p class="text-base leading-relaxed">
+                                    Faire des choix écologiquement et socialement responsables peut être 
+                                    <strong> significativement plus difficile pour les personnes aux revenus les plus modestes</strong>. 
+                                    Les produits durables nécessitent souvent un investissement initial plus élevé qui n'est 
+                                    tout simplement pas toujours accessible à tous.
+                                </p>
+                                
+                                <div class="bg-green-100 border-l-4 border-green-600 p-4 rounded">
+                                    <p class="font-semibold text-green-900 mb-2">⚡ Nuance importante :</p>
+                                    <p>
+                                        <strong>Une alternative écologique n'est pas toujours plus coûteuse.</strong> Certains 
+                                        choix durables sont également plus économiques : 
+                                    </p>
+                                    <ul class="mt-2 space-y-1 ml-4">
+                                        <li>• Les <strong>smartphones reconditionnés</strong> coûtent 50-60% moins cher que le neuf 
+                                        tout en réduisant drastiquement l'impact environnemental</li>
+                                        <li>• Le <strong>vélo ou les transports en commun</strong> sont souvent moins chers que 
+                                        la voiture individuelle</li>
+                                        <li>• Les <strong>produits durables de qualité</strong> durent plus longtemps et reviennent 
+                                        moins cher sur le long terme</li>
+                                    </ul>
+                                </div>
+
+                                <ul class="space-y-3 ml-4">
+                                    <li class="flex items-start gap-2">
+                                        <span class="text-green-600 font-bold mt-1 text-xl">→</span>
+                                        <span><strong>Revenus confortables (5000€+) :</strong> Vous avez les moyens d'absorber 
+                                        les surcoûts initiaux. C'est votre responsabilité d'agir et d'investir dans la durabilité.</span>
+                                    </li>
+                                    <li class="flex items-start gap-2">
+                                        <span class="text-yellow-600 font-bold mt-1 text-xl">→</span>
+                                        <span><strong>Revenus moyens (2000-3000€) :</strong> Les choix durables demandent des 
+                                        arbitrages et une planification, mais restent possibles. Privilégiez les alternatives 
+                                        qui sont à la fois écologiques ET économiques.</span>
+                                    </li>
+                                    <li class="flex items-start gap-2">
+                                        <span class="text-red-600 font-bold mt-1 text-xl">→</span>
+                                        <span><strong>Revenus modestes :</strong> La priorité reste l'accés aux besoins essentiels. 
+                                        Aucune culpabilité n'est à avoir, vous pouvez agir (via le reconditionné nottament). 
+                                    </li>
+                                </ul>
+
+                                <div class="bg-blue-100 p-4 rounded-lg mt-4">
+                                    <p class="font-semibold text-blue-900 text-lg">
+                                        💡 Message final
+                                    </p>
+                                    <p class="mt-2">
+                                        La transition écologique ne peut pas reposer uniquement sur les choix de consommation 
+                                        individuels. <strong>Ceux qui en ont les moyens doivent montrer l'exemple</strong>, tout 
+                                        en reconnaissant que l'accès à la durabilité reste un privilège économique. La justice 
+                                        environnementale et la justice sociale sont indissociables.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="space-y-4 mb-8">
+                            <h3 class="text-xl font-semibold text-gray-800">Détail de vos choix</h3>
+                            ${detailHtml}
+                        </div>
+
+                        <div class="bg-yellow-50 p-6 rounded-xl border-l-4 border-yellow-500 mb-6">
+                            <h3 class="font-semibold text-lg mb-3 text-yellow-900">Le dilemme réel</h3>
+                            <p class="text-gray-700 mb-3">
+                                Comme l'illustre le scandale de Sein (BHV), il y a souvent un écart entre nos intentions 
+                                et nos actions. Tous critiquaient l'impact environnemental, mais des centaines de clients 
+                                ont afflué pour profiter des prix bas.
+                            </p>
+                            <p class="text-gray-700 font-medium">
+                                Les entreprises font face au même dilemme : investir dans la régénération (coton bio +20-30%, 
+                                matériaux bas-carbone) réduit la rentabilité à court terme, même si les bénéfices à long 
+                                terme sont évidents (sols sains, réduction des risques réglementaires).
+                            </p>
+                        </div>
+
+                        <button
+                            onclick="restart()"
+                            class="w-full bg-gradient-to-r from-green-600 to-blue-600 text-white py-4 rounded-xl font-semibold hover:from-green-700 hover:to-blue-700 transition-all duration-200 shadow-lg"
+                        >
+                            Recommencer l'expérience
+                        </button>
+                    </div>
+                </div>
+            `;
+            feather.replace();
+        }
+
+        // --- GESTION DES ÉVÉNEMENTS ---
+
+        function handleIncomeSelect(value) {
+            income = value;
+            currentQuestion = 0;
+            answers = [];
+            showResults = false;
+            renderQuestion();
+        }
+
+        function handleAnswer(optionIndex) {
+            const question = questions[currentQuestion];
+            const selectedOption = question.options[optionIndex];
+            
+            answers.push({
+                question: question.scenario,
+                choice: selectedOption,
+                isSustainable: selectedOption.sustainable
+            });
+
+            currentQuestion++;
+
+            if (currentQuestion < questions.length) {
+                renderQuestion();
+            } else {
+                showResults = true;
+                renderResults();
+            }
+        }
+
+        function restart() {
+            currentQuestion = 0;
+            answers = [];
+            income = null;
+            showResults = false;
+            renderIncomeSelection();
+        }
+
+        // Initialiser l'application au chargement
+        document.addEventListener('DOMContentLoaded', () => {
+            renderIncomeSelection();
+        });
+    </script>
+</body>
+</html>
